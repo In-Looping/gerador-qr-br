@@ -4,6 +4,7 @@ from io import BytesIO, StringIO
 import re
 import time
 
+import openpyxl
 import qrcode
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -133,13 +134,13 @@ with col_op3:
       help="Destaca itens que não parecem códigos BR (ex.: BR123456789BR).",
   )
 
-aba_colar, aba_csv = st.tabs(
-    ["Colar códigos direto", "Planilha CSV (Só Coluna A)"]
+aba_colar, aba_planilha = st.tabs(
+    ["Colar códigos direto", "Planilha CSV / Excel XLSX (Só Coluna A)"]
 )
 
 texto_br = ""
 csv_colado = ""
-arquivo_csv = None
+arquivo_planilha = None
 
 with aba_colar:
   st.caption(
@@ -152,13 +153,14 @@ with aba_colar:
       placeholder="BR123456789BR\nBR987654321BR\n...",
   )
 
-with aba_csv:
+with aba_planilha:
   st.caption(
-      "O leitor pega **apenas a Coluna A** (ignora Coluna B, C, etc.). Envie um"
-      " arquivo .CSV ou cole o conteúdo CSV abaixo:"
+      "O leitor pega **apenas a Coluna A** (ignora Coluna B, C, etc.). Envie"
+      " uma planilha `.xlsx` (Excel) ou `.csv`, ou cole linhas CSV abaixo:"
   )
-  arquivo_csv = st.file_uploader(
-      "Enviar arquivo CSV (lê apenas a Coluna A)", type=["csv"]
+  arquivo_planilha = st.file_uploader(
+      "Enviar planilha Excel (.xlsx) ou CSV (.csv) — lê apenas a Coluna A",
+      type=["xlsx", "csv"],
   )
   csv_colado = st.text_area(
       "Ou cole linhas da planilha CSV aqui (lê apenas a Coluna A)",
@@ -193,9 +195,7 @@ def extrair_coluna_a_csv(conteudo_csv: str) -> list[str]:
   if not conteudo_csv or not conteudo_csv.strip():
     return []
 
-  linhas_nao_vazias = [
-      ln for ln in conteudo_csv.splitlines() if ln.strip()
-  ]
+  linhas_nao_vazias = [ln for ln in conteudo_csv.splitlines() if ln.strip()]
   if not linhas_nao_vazias:
     return []
 
@@ -206,12 +206,10 @@ def extrair_coluna_a_csv(conteudo_csv: str) -> list[str]:
   for idx_linha, linha in enumerate(leitor):
     if not linha:
       continue
-    # Pega exclusivamente a Coluna A (índice 0)
     celula_a = linha[0].strip().strip('"').strip("'")
     if not celula_a:
       continue
 
-    # Ignora cabeçalho comum na primeira linha caso não pareça um código válido
     if idx_linha == 0 and celula_a.upper() in CABECALHOS_IGNORADOS:
       continue
 
@@ -220,10 +218,35 @@ def extrair_coluna_a_csv(conteudo_csv: str) -> list[str]:
   return valores_col_a
 
 
+def extrair_coluna_a_xlsx(conteudo_bytes: bytes) -> list[str]:
+  wb = openpyxl.load_workbook(
+      BytesIO(conteudo_bytes), read_only=True, data_only=True
+  )
+  ws = wb.active
+
+  valores_col_a = []
+  for idx_linha, linha in enumerate(
+      ws.iter_rows(min_col=1, max_col=1, values_only=True)
+  ):
+    if not linha or linha[0] is None:
+      continue
+    celula_a = str(linha[0]).strip()
+    if not celula_a:
+      continue
+
+    if idx_linha == 0 and celula_a.upper() in CABECALHOS_IGNORADOS:
+      continue
+
+    valores_col_a.append(celula_a)
+
+  wb.close()
+  return valores_col_a
+
+
 def processar_codigos(
     raw_text: str,
     raw_csv_colado: str,
-    uploaded_csv,
+    uploaded_file,
     padronizar: bool,
     tirar_dup: bool,
 ):
@@ -235,20 +258,25 @@ def processar_codigos(
       if parte.strip():
         itens_brutos.append(parte.strip())
 
-  # 2) Itens de arquivo CSV enviado (somente Coluna A)
-  if uploaded_csv is not None:
-    conteudo_bytes = uploaded_csv.getvalue()
-    texto_arquivo = None
-    for enc in ("utf-8-sig", "utf-8", "latin-1", "cp1252"):
-      try:
-        texto_arquivo = conteudo_bytes.decode(enc)
-        break
-      except UnicodeDecodeError:
-        continue
-    if texto_arquivo is not None:
-      itens_brutos.extend(extrair_coluna_a_csv(texto_arquivo))
+  # 2) Arquivo Excel (.xlsx) ou CSV (.csv) enviado (somente Coluna A)
+  if uploaded_file is not None:
+    nome_arq = uploaded_file.name.lower()
+    conteudo_bytes = uploaded_file.getvalue()
 
-  # 3) Itens de CSV colado na aba CSV (somente Coluna A)
+    if nome_arq.endswith(".xlsx"):
+      itens_brutos.extend(extrair_coluna_a_xlsx(conteudo_bytes))
+    else:
+      texto_arquivo = None
+      for enc in ("utf-8-sig", "utf-8", "latin-1", "cp1252"):
+        try:
+          texto_arquivo = conteudo_bytes.decode(enc)
+          break
+        except UnicodeDecodeError:
+          continue
+      if texto_arquivo is not None:
+        itens_brutos.extend(extrair_coluna_a_csv(texto_arquivo))
+
+  # 3) Itens de CSV colado na aba de planilha (somente Coluna A)
   if raw_csv_colado and raw_csv_colado.strip():
     itens_brutos.extend(extrair_coluna_a_csv(raw_csv_colado))
 
@@ -328,83 +356,4 @@ def gerar_pdf_a4_3x5(codigos: list[str], container_animacao) -> bytes:
 
     qr = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=6,
-        border=1,
-    )
-    qr.add_data(codigo)
-    qr.make(fit=True)
-    img_qr = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-
-    img_buffer = BytesIO()
-    img_qr.save(img_buffer, format="PNG")
-    img_buffer.seek(0)
-
-    max_qr_w = cel_w - 2 * padding_interno
-    max_qr_h = cel_h - altura_texto - 2 * padding_interno
-    qr_tam = max(10 * mm, min(max_qr_w, max_qr_h))
-
-    qr_x = x0 + (cel_w - qr_tam) / 2
-    qr_y = y0 + altura_texto + padding_interno + ((max_qr_h - qr_tam) / 2)
-
-    c.drawImage(
-        ImageReader(img_buffer),
-        qr_x,
-        qr_y,
-        width=qr_tam,
-        height=qr_tam,
-        preserveAspectRatio=True,
-        mask="auto",
-    )
-
-    c.setFillColorRGB(0, 0, 0)
-    c.setFont("Helvetica-Bold", 8)
-    c.drawCentredString(x0 + cel_w / 2, y0 + 2 * mm, codigo)
-
-  c.save()
-  buffer.seek(0)
-  return buffer.getvalue()
-
-
-codigos_processados, qtd_duplicados = processar_codigos(
-    texto_br,
-    csv_colado,
-    arquivo_csv,
-    limpar_padronizar,
-    remover_duplicados,
-)
-qtd_codigos = len(codigos_processados)
-qtd_paginas = (qtd_codigos + 14) // 15 if qtd_codigos > 0 else 0
-
-c1, c2, c3 = st.columns(3)
-c1.metric("Códigos prontos", qtd_codigos)
-c2.metric("Folhas A4 (3×5)", qtd_paginas)
-c3.metric("Duplicados removidos", qtd_duplicados if remover_duplicados else 0)
-
-if validar_br and codigos_processados:
-  fora_padrao = [c for c in codigos_processados if not parece_codigo_br(c)]
-  if fora_padrao:
-    st.warning(
-        f"Atenção: {len(fora_padrao)} item(ns) parecem fora do padrão BR:"
-        f" {', '.join(fora_padrao[:10])}"
-        f"{'...' if len(fora_padrao) > 10 else ''}"
-    )
-
-if st.button("Gerar PDF", type="primary"):
-  if not codigos_processados:
-    st.error("Cole códigos ou envie/cole um CSV antes de gerar o PDF.")
-  else:
-    anim_area = st.empty()
-    pdf_bytes = gerar_pdf_a4_3x5(codigos_processados, anim_area)
-    time.sleep(0.4)
-    anim_area.success(
-        f"PDF pronto! {qtd_codigos} código(s) em {qtd_paginas} folha(s) A4."
-    )
-
-    nome_arquivo = f"qr_br_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.pdf"
-    st.download_button(
-        label="Baixar PDF (A4 - 3×5)",
-        data=pdf_bytes,
-        file_name=nome_arquivo,
-        mime="application/pdf",
-    )
+        error_correction=qrcode.constants.ERROR_CORRECT_M
