@@ -1,120 +1,251 @@
-import io
+from datetime import datetime
+from io import BytesIO
 import re
+import time
+
 import qrcode
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.lib.utils import ImageReader
 import streamlit as st
 
+st.set_page_config(page_title="Gerador de QR Codes BR (A4 - 3×5)", layout="centered")
 
-def extrair_codigos(texto: str) -> list[str]:
-    """Separa códigos por quebra de linha, espaço, vírgula ou ponto e vírgula, removendo vazios."""
-    partes = re.split(r"[\s,;]+", texto.strip().upper())
-    return [p for p in partes if p]
+# CSS para a barra/anel giratório criativo de logística
+st.markdown(
+    """
+    <style>
+    .qr-spinner-box {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 12px 16px;
+        border-radius: 10px;
+        background: rgba(255, 75, 75, 0.08);
+        border: 1px solid rgba(255, 75, 75, 0.35);
+        margin: 10px 0 14px 0;
+    }
+    .qr-ring {
+        width: 28px;
+        height: 28px;
+        border: 3px solid rgba(255, 255, 255, 0.18);
+        border-top: 3px solid #ff4b4b;
+        border-right: 3px solid #ffa726;
+        border-radius: 50%;
+        animation: girarLogistica 0.75s linear infinite;
+        flex-shrink: 0;
+    }
+    @keyframes girarLogistica {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+    .qr-spinner-texto {
+        font-size: 0.95rem;
+        line-height: 1.3;
+    }
+    .qr-spinner-sub {
+        font-size: 0.8rem;
+        opacity: 0.8;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-
-def gerar_qr_imagem(conteudo: str) -> ImageReader:
-    """Gera um QR code em memória sem salvar arquivos temporários em disco."""
-    qr = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=8,
-        border=2,
-    )
-    qr.add_data(conteudo)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    buf.seek(0)
-    return ImageReader(buf)
-
-
-def gerar_pdf_grade_a4(codigos: list[str], cols: int = 3, rows: int = 5) -> bytes:
-    """Gera um PDF A4 com grade cols x rows (padrão 3x5 = 15 QR codes por página)."""
-    pdf_buf = io.BytesIO()
-    largura_pag, altura_pag = A4  # 210mm x 297mm em pontos
-    c = canvas.Canvas(pdf_buf, pagesize=A4)
-
-    margem_x = 10 * mm
-    margem_y = 12 * mm
-    espaco_x = 4 * mm
-    espaco_y = 4 * mm
-
-    area_util_w = largura_pag - (2 * margem_x) - ((cols - 1) * espaco_x)
-    area_util_h = altura_pag - (2 * margem_y) - ((rows - 1) * espaco_y)
-
-    cel_w = area_util_w / cols
-    cel_h = area_util_h / rows
-
-    por_pagina = cols * rows
-    altura_texto = 5 * mm
-    padding_interno = 2 * mm
-
-    for idx, codigo in enumerate(codigos):
-        pos_na_pagina = idx % por_pagina
-
-        if idx > 0 and pos_na_pagina == 0:
-            c.showPage()
-
-        col = pos_na_pagina % cols
-        row = pos_na_pagina // cols  # 0 = topo, rows-1 = base
-
-        # Coordenada (0,0) no ReportLab fica no canto inferior esquerdo
-        x0 = margem_x + col * (cel_w + espaco_x)
-        y_topo = altura_pag - margem_y - row * (cel_h + espaco_y)
-        y0 = y_topo - cel_h
-
-        # Borda leve de corte/guia (opcional)
-        c.setStrokeColorRGB(0.82, 0.82, 0.82)
-        c.setLineWidth(0.5)
-        c.rect(x0, y0, cel_w, cel_h, stroke=1, fill=0)
-
-        # Área disponível para o QR code acima do texto
-        max_qr_w = cel_w - (2 * padding_interno)
-        max_qr_h = cel_h - altura_texto - (2 * padding_interno)
-        qr_tam = max(10 * mm, min(max_qr_w, max_qr_h))
-
-        qr_x = x0 + (cel_w - qr_tam) / 2
-        qr_y = y0 + altura_texto + padding_interno + ((max_qr_h - qr_tam) / 2)
-
-        img_qr = gerar_qr_imagem(codigo)
-        c.drawImage(img_qr, qr_x, qr_y, width=qr_tam, height=qr_tam)
-
-        # Texto do código BR centralizado na parte inferior da célula
-        c.setFillColorRGB(0, 0, 0)
-        c.setFont("Helvetica-Bold", 8.5)
-        c.drawCentredString(x0 + cel_w / 2, y0 + 2 * mm, codigo)
-
-    c.save()
-    pdf_buf.seek(0)
-    return pdf_buf.getvalue()
-
-
-# --- Interface Web com Streamlit ---
-st.set_page_config(page_title="Gerador de QR Codes A4 (3x5)", layout="centered")
 st.title("Gerador de QR Codes em PDF (A4 - 3×5)")
-st.write("Cole seus códigos BR abaixo (um por linha, separados por espaço ou vírgula):")
+st.caption("Cole seus códigos BR abaixo (um por linha, separados por espaço ou vírgula):")
 
-entrada = st.text_area(
+# Opções rápidas para a rotina de logística
+col_op1, col_op2, col_op3 = st.columns(3)
+with col_op1:
+  limpar_padronizar = st.checkbox(
+      "Limpar e MAIÚSCULAS",
+      value=True,
+      help="Remove espaços extras/vazios e converte para maiúsculas.",
+  )
+with col_op2:
+  remover_duplicados = st.checkbox(
+      "Tirar duplicados",
+      value=True,
+      help="Remove códigos repetidos mantendo a primeira ocorrência.",
+  )
+with col_op3:
+  validar_br = st.checkbox(
+      "Avisar fora do padrão BR",
+      value=True,
+      help="Destaca itens que não parecem códigos BR (ex.: BR123456789BR).",
+  )
+
+texto_br = st.text_area(
     "Códigos BR",
     height=180,
     placeholder="BR123456789BR\nBR987654321BR\n...",
 )
 
+
+def processar_codigos(raw_text: str, padronizar: bool, tirar_dup: bool):
+  # Separa por quebra de linha, vírgula ou espaço
+  brutos = re.split(r"[\s,;]+", raw_text.strip())
+  codigos = []
+  removidos_duplicados = 0
+
+  for item in brutos:
+    parte = item.strip()
+    if not parte:
+      continue
+    if padronizar:
+      parte = parte.upper()
+
+    if tirar_dup and parte in codigos:
+      removidos_duplicados += 1
+      continue
+
+    codigos.append(parte)
+
+  return codigos, removidos_duplicados
+
+
+def parece_codigo_br(codigo: str) -> bool:
+  # Padrão comum de rastreio BR (ex.: BR + dígitos + BR ou alfanumérico começando com BR)
+  return bool(re.fullmatch(r"BR[A-Z0-9]{6,20}", codigo))
+
+
+def gerar_pdf_a4_3x5(codigos: list[str], container_animacao) -> bytes:
+  buffer = BytesIO()
+  c = canvas.Canvas(buffer, pagesize=A4)
+  largura_pag, altura_pag = A4
+
+  cols = 3
+  rows = 5
+  por_pagina = cols * rows  # 15 etiquetas por folha A4
+
+  margem_x = 10 * mm
+  margem_y = 12 * mm
+  espaco_x = 4 * mm
+  espaco_y = 4 * mm
+
+  cel_w = (largura_pag - 2 * margem_x - (cols - 1) * espaco_x) / cols
+  cel_h = (altura_pag - 2 * margem_y - (rows - 1) * espaco_y) / rows
+
+  padding_interno = 3 * mm
+  altura_texto = 5 * mm
+  total = len(codigos)
+
+  for idx, codigo in enumerate(codigos):
+    # Atualiza o indicador giratório criativo a cada código/etapa
+    pct = int(((idx + 1) / max(total, 1)) * 100)
+    container_animacao.markdown(
+        f"""
+            <div class="qr-spinner-box">
+                <div class="qr-ring"></div>
+                <div class="qr-spinner-texto">
+                    <div><strong>Bipando e montando QR {idx + 1} de {total}</strong> ({pct}%)</div>
+                    <div class="qr-spinner-sub">Código atual: <code>{codigo}</code> • Grade A4 3×5</div>
+                </div>
+            </div>
+            """,
+        unsafe_allow_html=True,
+    )
+
+    pos_na_pagina = idx % por_pagina
+    if idx > 0 and pos_na_pagina == 0:
+      c.showPage()
+
+    col = pos_na_pagina % cols
+    row = pos_na_pagina // cols
+
+    x0 = margem_x + col * (cel_w + espaco_x)
+    y_topo = altura_pag - margem_y - row * (cel_h + espaco_y)
+    y0 = y_topo - cel_h
+
+    # Borda guia leve
+    c.setStrokeColorRGB(0.82, 0.82, 0.82)
+    c.setLineWidth(0.5)
+    c.rect(x0, y0, cel_w, cel_h, stroke=1, fill=0)
+
+    # Gera QR Code em memória
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=6,
+        border=1,
+    )
+    qr.add_data(codigo)
+    qr.make(fit=True)
+    img_qr = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+
+    img_buffer = BytesIO()
+    img_qr.save(img_buffer, format="PNG")
+    img_buffer.seek(0)
+
+    # Calcula tamanho do QR acima do texto
+    max_qr_w = cel_w - 2 * padding_interno
+    max_qr_h = cel_h - altura_texto - 2 * padding_interno
+    qr_tam = max(10 * mm, min(max_qr_w, max_qr_h))
+
+    qr_x = x0 + (cel_w - qr_tam) / 2
+    qr_y = y0 + altura_texto + padding_interno + ((max_qr_h - qr_tam) / 2)
+
+    from reportlab.lib.utils import ImageReader
+
+    c.drawImage(
+        ImageReader(img_buffer),
+        qr_x,
+        qr_y,
+        width=qr_tam,
+        height=qr_tam,
+        preserveAspectRatio=True,
+        mask="auto",
+    )
+
+    # Texto do código na base da célula
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawCentredString(x0 + cel_w / 2, y0 + 2 * mm, codigo)
+
+  c.save()
+  buffer.seek(0)
+  return buffer.getvalue()
+
+
+codigos_processados, qtd_duplicados = processar_codigos(
+    texto_br, limpar_padronizar, remover_duplicados
+)
+qtd_codigos = len(codigos_processados)
+qtd_paginas = (qtd_codigos + 14) // 15 if qtd_codigos > 0 else 0
+
+# Contador de códigos e folhas A4
+c1, c2, c3 = st.columns(3)
+c1.metric("Códigos prontos", qtd_codigos)
+c2.metric("Folhas A4 (3×5)", qtd_paginas)
+c3.metric("Duplicados removidos", qtd_duplicados if remover_duplicados else 0)
+
+# Aviso opcional para códigos fora do padrão BR
+if validar_br and codigos_processados:
+  fora_padrao = [c for c in codigos_processados if not parece_codigo_br(c)]
+  if fora_padrao:
+    st.warning(
+        f"Atenção: {len(fora_padrao)} item(ns) parecem fora do padrão BR:"
+        f" {', '.join(fora_padrao[:10])}"
+        f"{'...' if len(fora_padrao) > 10 else ''}"
+    )
+
 if st.button("Gerar PDF", type="primary"):
-    codigos = extrair_codigos(entrada)
-    if not codigos:
-        st.warning("Cole pelo menos um código antes de gerar o PDF.")
-    else:
-        pdf_bytes = gerar_pdf_grade_a4(codigos, cols=3, rows=5)
-        paginas = (len(codigos) - 1) // 15 + 1
-        st.success(f"PDF gerado com {len(codigos)} QR code(s) em {paginas} página(s) A4.")
-        st.download_button(
-            label="Baixar PDF",
-            data=pdf_bytes,
-            file_name="qrcodes_a4_3x5.pdf",
-            mime="application/pdf",
-        )
+  if not codigos_processados:
+    st.error("Cole pelo menos um código BR antes de gerar o PDF.")
+  else:
+    anim_area = st.empty()
+    pdf_bytes = gerar_pdf_a4_3x5(codigos_processados, anim_area)
+    # Pequena pausa só para a animação giratória ser perceptível em listas curtas
+    time.sleep(0.4)
+    anim_area.success(
+        f"PDF pronto! {qtd_codigos} código(s) em {qtd_paginas} folha(s) A4."
+    )
+
+    nome_arquivo = f"qr_br_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.pdf"
+    st.download_button(
+        label="Baixar PDF (A4 - 3×5)",
+        data=pdf_bytes,
+        file_name=nome_arquivo,
+        mime="application/pdf",
+    )
