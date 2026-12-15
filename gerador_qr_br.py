@@ -20,40 +20,6 @@ st.markdown(
         background: linear-gradient(180deg, #1b0e05 0%, #2a1406 45%, #160b04 100%);
         color: #fff6ed;
     }
-    .top-artes-bar {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 14px;
-        padding: 14px 18px;
-        border-radius: 14px;
-        background: linear-gradient(135deg, rgba(255, 106, 0, 0.24), rgba(255, 159, 28, 0.10));
-        border: 1.5px solid #ff7b00;
-        box-shadow: 0 6px 24px rgba(255, 106, 0, 0.16);
-        margin-bottom: 14px;
-    }
-    .escudos-grupo {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .escudo-item {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 3px;
-        background: rgba(255, 136, 0, 0.12);
-        border: 1px solid rgba(255, 159, 28, 0.45);
-        border-radius: 10px;
-        padding: 6px 8px;
-    }
-    .escudo-label {
-        font-size: 0.68rem;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-        color: #ffd199;
-    }
     .frase-megan-box {
         background: linear-gradient(90deg, #ff5e00, #ff9900);
         color: #160800;
@@ -135,55 +101,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Arte superior: Escudos (Man United, CRB, Flamengo) lado a lado + Bandeira de Maragogi
 st.markdown(
     """
-    <div class="top-artes-bar">
-        <div class="escudos-grupo">
-            <!-- Escudo Man United -->
-            <div class="escudo-item">
-                <svg width="36" height="40" viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M4 5 H32 V21 C32 30 18 37 18 37 C18 37 4 30 4 21 Z" fill="#b91c1c" stroke="#facc15" stroke-width="2"/>
-                    <circle cx="18" cy="18" r="7" fill="#fef08a" stroke="#7f1d1d" stroke-width="1.5"/>
-                    <path d="M14 21 L18 13 L22 21 Z" fill="#b91c1c"/>
-                    <text x="18" y="31" text-anchor="middle" font-size="6.5" font-weight="bold" fill="#ffffff">MUFC</text>
-                </svg>
-                <span class="escudo-label">MAN UTD</span>
-            </div>
-            <!-- Escudo CRB -->
-            <div class="escudo-item">
-                <svg width="36" height="40" viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M5 5 H31 V20 C31 29.5 18 37 18 37 C18 37 5 29.5 5 20 Z" fill="#ffffff" stroke="#dc2626" stroke-width="2.2"/>
-                    <rect x="7" y="7" width="22" height="6" fill="#dc2626"/>
-                    <rect x="7" y="16" width="22" height="5" fill="#dc2626"/>
-                    <text x="18" y="29" text-anchor="middle" font-size="8" font-weight="bold" fill="#dc2626">CRB</text>
-                </svg>
-                <span class="escudo-label">CRB</span>
-            </div>
-            <!-- Escudo Flamengo -->
-            <div class="escudo-item">
-                <svg width="36" height="40" viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M5 5 H31 V21 C31 30 18 37 18 37 C18 37 5 30 5 21 Z" fill="#111111" stroke="#dc2626" stroke-width="2"/>
-                    <rect x="6" y="6" width="24" height="5" fill="#dc2626"/>
-                    <rect x="6" y="15" width="24" height="5" fill="#dc2626"/>
-                    <text x="18" y="29" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#ffffff">CRF</text>
-                </svg>
-                <span class="escudo-label">FLAMENGO</span>
-            </div>
-        </div>
-        <!-- Bandeira de Maragogi -->
-        <div class="escudo-item">
-            <svg width="56" height="40" viewBox="0 0 56 40" xmlns="http://www.w3.org/2000/svg">
-                <rect x="1" y="1" width="54" height="38" rx="3" fill="#0095ff" stroke="#ffffff" stroke-width="1.5"/>
-                <polygon points="1,1 28,20 1,39" fill="#ffffff"/>
-                <polygon points="1,1 55,1 28,20" fill="#fde047"/>
-                <polygon points="1,39 55,39 28,20" fill="#16a34a"/>
-                <circle cx="28" cy="20" r="5" fill="#f97316" stroke="#ffffff" stroke-width="1.2"/>
-                <text x="41" y="34" text-anchor="middle" font-size="5.5" font-weight="bold" fill="#ffffff">MARAGOGI</text>
-            </svg>
-            <span class="escudo-label">BANDEIRA MARAGOGI</span>
-        </div>
-    </div>
     <div class="frase-megan-box">vai se fuder megan kakay!!</div>
     <div class="frase-suzana-box">suzana minha gerente ! oque vc tem para reclamar hj?</div>
     """,
