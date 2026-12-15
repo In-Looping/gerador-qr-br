@@ -1,5 +1,6 @@
+import csv
 from datetime import datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 import re
 import time
 
@@ -110,7 +111,6 @@ st.markdown(
 )
 
 st.title("Gerador de QR Codes em PDF (A4 - 3×5)")
-st.caption("Cole seus códigos BR abaixo (um por linha, separados por espaço ou vírgula):")
 
 # Opções rápidas para a rotina de logística
 col_op1, col_op2, col_op3 = st.columns(3)
@@ -133,19 +133,129 @@ with col_op3:
       help="Destaca itens que não parecem códigos BR (ex.: BR123456789BR).",
   )
 
-texto_br = st.text_area(
-    "Códigos BR",
-    height=180,
-    placeholder="BR123456789BR\nBR987654321BR\n...",
+aba_colar, aba_csv = st.tabs(
+    ["Colar códigos direto", "Planilha CSV (Só Coluna A)"]
 )
 
+texto_br = ""
+csv_colado = ""
+arquivo_csv = None
 
-def processar_codigos(raw_text: str, padronizar: bool, tirar_dup: bool):
-  brutos = re.split(r"[\s,;]+", raw_text.strip())
+with aba_colar:
+  st.caption(
+      "Cole seus códigos BR abaixo (um por linha, separados por espaço ou"
+      " vírgula):"
+  )
+  texto_br = st.text_area(
+      "Códigos BR",
+      height=170,
+      placeholder="BR123456789BR\nBR987654321BR\n...",
+  )
+
+with aba_csv:
+  st.caption(
+      "O leitor pega **apenas a Coluna A** (ignora Coluna B, C, etc.). Envie um"
+      " arquivo .CSV ou cole o conteúdo CSV abaixo:"
+  )
+  arquivo_csv = st.file_uploader(
+      "Enviar arquivo CSV (lê apenas a Coluna A)", type=["csv"]
+  )
+  csv_colado = st.text_area(
+      "Ou cole linhas da planilha CSV aqui (lê apenas a Coluna A)",
+      height=140,
+      placeholder=(
+          "BR123456789BR,Entregue,10/12\nBR987654321BR;Pendente;11/12"
+      ),
+  )
+
+CABECALHOS_IGNORADOS = {
+    "CODIGO",
+    "CÓDIGO",
+    "COD",
+    "CÓD",
+    "RASTREIO",
+    "TRACKING",
+    "PEDIDO",
+    "BR",
+    "COLUNA A",
+    "COLUNA_A",
+}
+
+
+def detectar_delimitador_csv(amostra: str) -> str:
+  for delim in [";", ",", "\t", "|"]:
+    if delim in amostra:
+      return delim
+  return ","
+
+
+def extrair_coluna_a_csv(conteudo_csv: str) -> list[str]:
+  if not conteudo_csv or not conteudo_csv.strip():
+    return []
+
+  linhas_nao_vazias = [
+      ln for ln in conteudo_csv.splitlines() if ln.strip()
+  ]
+  if not linhas_nao_vazias:
+    return []
+
+  delimitador = detectar_delimitador_csv("\n".join(linhas_nao_vazias[:5]))
+  leitor = csv.reader(StringIO(conteudo_csv), delimiter=delimitador)
+
+  valores_col_a = []
+  for idx_linha, linha in enumerate(leitor):
+    if not linha:
+      continue
+    # Pega exclusivamente a Coluna A (índice 0)
+    celula_a = linha[0].strip().strip('"').strip("'")
+    if not celula_a:
+      continue
+
+    # Ignora cabeçalho comum na primeira linha caso não pareça um código válido
+    if idx_linha == 0 and celula_a.upper() in CABECALHOS_IGNORADOS:
+      continue
+
+    valores_col_a.append(celula_a)
+
+  return valores_col_a
+
+
+def processar_codigos(
+    raw_text: str,
+    raw_csv_colado: str,
+    uploaded_csv,
+    padronizar: bool,
+    tirar_dup: bool,
+):
+  itens_brutos = []
+
+  # 1) Itens colados na aba direta
+  if raw_text and raw_text.strip():
+    for parte in re.split(r"[\s,;]+", raw_text.strip()):
+      if parte.strip():
+        itens_brutos.append(parte.strip())
+
+  # 2) Itens de arquivo CSV enviado (somente Coluna A)
+  if uploaded_csv is not None:
+    conteudo_bytes = uploaded_csv.getvalue()
+    texto_arquivo = None
+    for enc in ("utf-8-sig", "utf-8", "latin-1", "cp1252"):
+      try:
+        texto_arquivo = conteudo_bytes.decode(enc)
+        break
+      except UnicodeDecodeError:
+        continue
+    if texto_arquivo is not None:
+      itens_brutos.extend(extrair_coluna_a_csv(texto_arquivo))
+
+  # 3) Itens de CSV colado na aba CSV (somente Coluna A)
+  if raw_csv_colado and raw_csv_colado.strip():
+    itens_brutos.extend(extrair_coluna_a_csv(raw_csv_colado))
+
   codigos = []
   removidos_duplicados = 0
 
-  for item in brutos:
+  for item in itens_brutos:
     parte = item.strip()
     if not parte:
       continue
@@ -257,7 +367,11 @@ def gerar_pdf_a4_3x5(codigos: list[str], container_animacao) -> bytes:
 
 
 codigos_processados, qtd_duplicados = processar_codigos(
-    texto_br, limpar_padronizar, remover_duplicados
+    texto_br,
+    csv_colado,
+    arquivo_csv,
+    limpar_padronizar,
+    remover_duplicados,
 )
 qtd_codigos = len(codigos_processados)
 qtd_paginas = (qtd_codigos + 14) // 15 if qtd_codigos > 0 else 0
@@ -278,7 +392,7 @@ if validar_br and codigos_processados:
 
 if st.button("Gerar PDF", type="primary"):
   if not codigos_processados:
-    st.error("Cole pelo menos um código BR antes de gerar o PDF.")
+    st.error("Cole códigos ou envie/cole um CSV antes de gerar o PDF.")
   else:
     anim_area = st.empty()
     pdf_bytes = gerar_pdf_a4_3x5(codigos_processados, anim_area)
