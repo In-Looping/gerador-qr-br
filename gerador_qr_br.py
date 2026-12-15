@@ -113,7 +113,6 @@ st.markdown(
 
 st.title("Gerador de QR Codes em PDF (A4 - 3×5)")
 
-# Opções rápidas para a rotina de logística
 col_op1, col_op2, col_op3 = st.columns(3)
 with col_op1:
   limpar_padronizar = st.checkbox(
@@ -252,13 +251,11 @@ def processar_codigos(
 ):
   itens_brutos = []
 
-  # 1) Itens colados na aba direta
   if raw_text and raw_text.strip():
     for parte in re.split(r"[\s,;]+", raw_text.strip()):
       if parte.strip():
         itens_brutos.append(parte.strip())
 
-  # 2) Arquivo Excel (.xlsx) ou CSV (.csv) enviado (somente Coluna A)
   if uploaded_file is not None:
     nome_arq = uploaded_file.name.lower()
     conteudo_bytes = uploaded_file.getvalue()
@@ -276,7 +273,6 @@ def processar_codigos(
       if texto_arquivo is not None:
         itens_brutos.extend(extrair_coluna_a_csv(texto_arquivo))
 
-  # 3) Itens de CSV colado na aba de planilha (somente Coluna A)
   if raw_csv_colado and raw_csv_colado.strip():
     itens_brutos.extend(extrair_coluna_a_csv(raw_csv_colado))
 
@@ -356,4 +352,83 @@ def gerar_pdf_a4_3x5(codigos: list[str], container_animacao) -> bytes:
 
     qr = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=6,
+        border=1,
+    )
+    qr.add_data(codigo)
+    qr.make(fit=True)
+    img_qr = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+
+    img_buffer = BytesIO()
+    img_qr.save(img_buffer, format="PNG")
+    img_buffer.seek(0)
+
+    max_qr_w = cel_w - 2 * padding_interno
+    max_qr_h = cel_h - altura_texto - 2 * padding_interno
+    qr_tam = max(10 * mm, min(max_qr_w, max_qr_h))
+
+    qr_x = x0 + (cel_w - qr_tam) / 2
+    qr_y = y0 + altura_texto + padding_interno + ((max_qr_h - qr_tam) / 2)
+
+    c.drawImage(
+        ImageReader(img_buffer),
+        qr_x,
+        qr_y,
+        width=qr_tam,
+        height=qr_tam,
+        preserveAspectRatio=True,
+        mask="auto",
+    )
+
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawCentredString(x0 + cel_w / 2, y0 + 2 * mm, codigo)
+
+  c.save()
+  buffer.seek(0)
+  return buffer.getvalue()
+
+
+codigos_processados, qtd_duplicados = processar_codigos(
+    texto_br,
+    csv_colado,
+    arquivo_planilha,
+    limpar_padronizar,
+    remover_duplicados,
+)
+qtd_codigos = len(codigos_processados)
+qtd_paginas = (qtd_codigos + 14) // 15 if qtd_codigos > 0 else 0
+
+c1, c2, c3 = st.columns(3)
+c1.metric("Códigos prontos", qtd_codigos)
+c2.metric("Folhas A4 (3×5)", qtd_paginas)
+c3.metric("Duplicados removidos", qtd_duplicados if remover_duplicados else 0)
+
+if validar_br and codigos_processados:
+  fora_padrao = [c for c in codigos_processados if not parece_codigo_br(c)]
+  if fora_padrao:
+    st.warning(
+        f"Atenção: {len(fora_padrao)} item(ns) parecem fora do padrão BR:"
+        f" {', '.join(fora_padrao[:10])}"
+        f"{'...' if len(fora_padrao) > 10 else ''}"
+    )
+
+if st.button("Gerar PDF", type="primary"):
+  if not codigos_processados:
+    st.error("Cole códigos ou envie uma planilha Excel/CSV antes de gerar o PDF.")
+  else:
+    anim_area = st.empty()
+    pdf_bytes = gerar_pdf_a4_3x5(codigos_processados, anim_area)
+    time.sleep(0.4)
+    anim_area.success(
+        f"PDF pronto! {qtd_codigos} código(s) em {qtd_paginas} folha(s) A4."
+    )
+
+    nome_arquivo = f"qr_br_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.pdf"
+    st.download_button(
+        label="Baixar PDF (A4 - 3×5)",
+        data=pdf_bytes,
+        file_name=nome_arquivo,
+        mime="application/pdf",
+    )
