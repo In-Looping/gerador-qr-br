@@ -1,4 +1,5 @@
+streamlit
 qrcode[pil]
 reportlab
-streamlit
 openpyxl
+pypdf
