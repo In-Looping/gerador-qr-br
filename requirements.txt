@@ -2,4 +2,3 @@ streamlit
 qrcode[pil]
 reportlab
 openpyxl
-pypdf
